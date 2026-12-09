@@ -247,6 +247,12 @@ fn error_envelope(message: &str) -> String {
 }
 
 fn parse_adf(content: &str) -> String {
+    // Empty or whitespace-only input is an empty pipeline, not a JSON error: the SDK
+    // conformance suite requires a real tree here.
+    if content.trim().is_empty() {
+        return serde_json::to_string(&leaf("0", "pipeline", "pipeline"))
+            .unwrap_or_else(|e| error_envelope(&e.to_string()));
+    }
     let val: Value = match serde_json::from_str(content) {
         Ok(v) => v,
         Err(e) => return error_envelope(&format!("JSON parse failed: {e}")),
@@ -382,6 +388,33 @@ export!(AdfParser);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn compliance_process(source: &str) -> String {
+        AdfParser::process(source.to_string(), "adf".to_string(), String::new())
+    }
+
+    fn compliance_detect(filename: &str, content: &str) -> String {
+        AdfParser::detect_language(filename.to_string(), content.to_string())
+    }
+
+    intentumdiff_plugin_sdk::plugin_compliance_tests! {
+        process: compliance_process,
+        detect_fn: compliance_detect,
+        detect_cases: [
+            ("pipeline.json", "{\"name\": \"P\", \"properties\": {\"activities\": [{\"name\": \"A\", \"type\": \"Copy\", \"typeProperties\": {}}]}}", "adf"),
+            ("arm.json", "{\"type\": \"Microsoft.DataFactory/factories/pipelines\"}", "adf"),
+            ("package.json", "{\"name\": \"x\"}", ""),
+            ("pipeline.yml", "{\"name\": \"P\", \"properties\": {\"activities\": [{\"name\": \"A\", \"type\": \"Copy\", \"typeProperties\": {}}]}}", ""),
+        ],
+        grammar_id: "adf",
+        language_ids: ["adf"],
+        samples: [
+            &AdfParser::example("adf".to_string()).old,
+            &AdfParser::example("adf".to_string()).new,
+        ],
+        exported_grammar_id: AdfParser::grammar_id,
+        exported_language_ids: AdfParser::language_ids,
+    }
     use crate::exports::intentdiff::plugin::parser::Guest;
     use intentumdiff_plugin_sdk::testing as t;
 
